@@ -35,6 +35,11 @@ st.markdown(f"""
   position: sticky; top: 0; }}
 .nb-table td {{ padding: 7px 12px; border-top: 1px solid rgba(128,128,128,.15); }}
 .nb-table tr:hover td {{ background: rgba(108,142,245,.08); }}
+.concl {{ margin-top: 1rem; padding: 1rem 1.3rem; border-radius: 14px;
+  background: rgba(108,142,245,.12); border-left: 5px solid {ACCENT}; }}
+.concl h4 {{ margin: 0 0 .4rem; font-size: 1rem; color: {ACCENT}; }}
+.concl ul {{ margin: 0; padding-left: 1.2rem; }}
+.concl li {{ margin: .25rem 0; font-size: .93rem; }}
 div[data-testid="stImage"] img {{ border-radius: 14px; }}
 h2 {{ border-left: 5px solid {ACCENT}; padding-left: .7rem; }}
 @media (max-width: 800px) {{ .stats {{ grid-template-columns: repeat(2, 1fr); }} }}
@@ -73,6 +78,87 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 
+CONCLUSIONS = {
+    "1": [
+        "The file has 100,100 rows and 44 columns, all read as text so nothing was silently reinterpreted.",
+        "Categories are messy: gender appears in 13 spellings (Male/male/MALE/ Male...), plus 300 'Unknown_Category' rows.",
+        "Binary fields mix 1/0 with yes/no/Y/N, so they need one standard form.",
+    ],
+    "2": [
+        "100 exact duplicate rows were removed; student IDs are unique after that, so no conflicting records.",
+        "Blank and marker strings (unknown, n/a, ?, ...) became real missing values.",
+        "Case and whitespace variants were merged into one canonical label; yes/no/Y/N became 1/0.",
+    ],
+    "3": [
+        "Text like '80%', '2.9 GPA', '8 hours' and 'ninety' was parsed to numbers on the original scale.",
+        "Impossible values were marked missing, not made positive: age (60), attendance (40), sleep hours (40), physical activity (40), exam score (60).",
+        "60 rows had more correct answers than attempted; the correct count was blanked, not guessed.",
+    ],
+    "4": [
+        "60 rows have invalid or conflicting outcomes (e.g. scores of -10 or 120) and were set aside for review, not fixed.",
+        "99,940 rows remain. Pass/grade/level labels follow consistent thresholds (pass at 50, grades at 50/65/75/85).",
+        "Worth checking with the data source: 23,069 undergraduates under 18, and stress or anxiety sitting at the max of 10 for many students.",
+    ],
+    "5": [
+        "Most missing data is in attendance (~9.9k), time management (~9.6k), notes quality (~8.4k), GPA (~7.8k), sleep quality (~7.0k) and parent education (~6.5k).",
+        "Outcome columns are clean, so the gaps are all in predictors, which is the fixable kind.",
+        "Distributions look plausible after cleaning, with no arbitrary clipping needed.",
+    ],
+    "6": [
+        "Dropping every row with any missing value keeps only 57,141 rows (57.18%), losing over 40% of the data.",
+        "Dropping columns instead removes 15 of 44 columns.",
+        "Decision: keep all valid-outcome rows and impute the missing predictors.",
+    ],
+    "7": [
+        "80/20 split: 79,952 training rows and 19,988 test rows, stratified on pass/fail with seed 42.",
+        "The split happens before any fill values are learned, so the test set never leaks into the imputation.",
+    ],
+    "8": [
+        "Mean, median and mode were each shown on a separate column using training-only values: attendance mean 84.64, GPA median 2.78, age mode 17, sleep quality mode 'Fair'.",
+        "Each fill removed all missing values in its column while leaving observed values untouched.",
+    ],
+    "9": [
+        "For attendance: mean 84.64, median 84.77, most-frequent 100.0. The mode is a poor fit for a continuous value.",
+        "Final choice: median for numeric predictors, mode for binary and categorical ones, all learned from training rows only.",
+        "Result: 99,940 x 44 with zero missing cells. Imputed values are estimates, not recovered observations.",
+    ],
+    "10": [
+        "KNN (5 neighbors, scaled, multi-column) scored an error of 5.806 points vs 5.821 for plain median, which is essentially no gain.",
+        "So the simple median is good enough here, and KNN was kept as a demonstration only; it does not change the final dataset.",
+    ],
+    "11": [
+        "Ordinal features (income, parent education, sleep quality, ...) use explicit order maps starting at 1, with a working inverse mapping.",
+        "Nominal features (gender, school type, location, study method, device) use get_dummies with drop_first=True, with categories learned from training rows.",
+        "Final table: 41 numeric predictors. IDs, outcome labels and exam-timing fields are excluded to avoid leakage.",
+    ],
+    "12": [
+        "All validation checks pass: ranges, whole numbers, vocabularies, cross-field logic, unique IDs, row accounting and split separation.",
+        "Observed valid values and outcomes are unchanged; only missing cells were filled.",
+        "The source CSV checksum is identical, so the original file was never modified.",
+    ],
+    "13": [
+        "Saved: cleaned CSV (99,940 x 44), encoded CSV (99,940 x 44), review CSV (60 rows) and audit CSV (98 entries), plus a JSON report.",
+        "Files were re-read and matched the in-memory data; 131 checks passed in total.",
+        "For cross-validation, refit imputers inside each fold from the pre-imputation data, not from the already imputed CSV.",
+    ],
+    "Interpretation": [
+        "The data is technically clean under the stated assumptions, but imputed values are estimates.",
+        "The 60 review rows need the original source to recover their true outcomes.",
+        "Odd age/education combinations and stress/anxiety piled at 10 are source-quality questions that preprocessing can't settle.",
+    ],
+}
+
+
+def conclusion_html(title):
+    m = re.match(r"^(\d+)\.", title)
+    key = m.group(1) if m else ("Interpretation" if title.startswith("Interpretation") else None)
+    items = CONCLUSIONS.get(key)
+    if not items:
+        return None
+    lis = "".join(f"<li>{i}</li>" for i in items)
+    return f'<div class="concl"><h4>✅ Conclusion</h4><ul>{lis}</ul></div>'
+
+
 def render_cell(cell):
     src = "".join(cell["source"])
     if cell["cell_type"] == "markdown":
@@ -100,3 +186,6 @@ for sec in sections:
     with st.container(border=True):
         for cell in sec["cells"]:
             render_cell(cell)
+        html = conclusion_html(sec["title"])
+        if html:
+            st.html(html)
